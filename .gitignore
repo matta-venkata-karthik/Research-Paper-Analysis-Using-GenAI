@@ -1,0 +1,43 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Testing & coverage artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Environment variables & secrets
+.env
+.env.*
+
+# Runtime data artifacts (keep folder structure via .gitkeep, exclude heavy PDFs & vector DB binaries)
+data/uploaded_papers/*.pdf
+data/raw/*.csv
+data/raw/*.zip
+data/processed/chroma_db/
+!data/uploaded_papers/.gitkeep
+!data/processed/.gitkeep
+
+# Local HuggingFace & Torch model cache (if downloaded locally)
+.cache/
+models/
+*.bin
+*.safetensors
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
