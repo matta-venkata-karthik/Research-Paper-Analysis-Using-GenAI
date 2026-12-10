@@ -1,3 +1,4 @@
+import gc
 from typing import Dict
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -8,7 +9,7 @@ _model = None
 
 
 def generate_local_response(
-    system_prompt: str, user_prompt: str, max_new_tokens: int = 650
+    system_prompt: str, user_prompt: str, max_new_tokens: int = 350
 ) -> str:
     """Runs local HuggingFace causal LM inference without external API keys."""
     global _tokenizer, _model
@@ -41,24 +42,29 @@ def generate_local_response(
         )
 
     generated = output_ids[0][inputs.input_ids.shape[1] :]
-    return _tokenizer.decode(generated, skip_special_tokens=True).strip()
+    result = _tokenizer.decode(generated, skip_special_tokens=True).strip()
+
+    del inputs, output_ids, generated
+    gc.collect()
+
+    return result
 
 
 def summarize_paper(parsed_paper: Dict) -> Dict[str, str]:
-    """Generates a grounded, complete structured summary with fallback for non-standard headings."""
+    """Generates a concise, grounded structured summary with fallback for non-standard headings."""
     sections = parsed_paper.get("sections", {})
-    abstract = sections.get("abstract", "").strip()[:2000]
-    methodology = sections.get("methodology", "").strip()[:2500]
-    conclusion = sections.get("conclusion", "").strip()[:1500]
+    abstract = sections.get("abstract", "").strip()[:1000]
+    methodology = sections.get("methodology", "").strip()[:1200]
+    conclusion = sections.get("conclusion", "").strip()[:800]
     full_text = parsed_paper.get("full_text", "").strip()
 
     if not (abstract or methodology or conclusion) and full_text:
         context = (
             f"Title: {parsed_paper.get('title', 'Untitled')}\n\n"
-            f"Opening Excerpt:\n{full_text[:4500]}\n\n"
-            f"Closing Excerpt:\n{full_text[-2000:]}"
+            f"Opening Excerpt:\n{full_text[:2500]}\n\n"
+            f"Closing Excerpt:\n{full_text[-1000:]}"
         )
-        excerpt = full_text[:500]
+        excerpt = full_text[:400]
     else:
         context = (
             f"Title: {parsed_paper.get('title', 'Untitled')}\n"
@@ -66,12 +72,12 @@ def summarize_paper(parsed_paper: Dict) -> Dict[str, str]:
             f"Methodology: {methodology}\n"
             f"Conclusion: {conclusion}"
         )
-        excerpt = abstract[:500] or full_text[:500]
+        excerpt = abstract[:400] or full_text[:400]
 
     summary_text = generate_local_response(
         system_prompt=(
             "You are a precise academic research assistant. Base your summary strictly on the provided text. "
-            "Format the response using these exact 5 bold headings, keeping each section concise (2-3 sentences or short bullets) "
+            "Format the response using these exact 5 bold headings, keeping each section concise (1-2 short bullets or sentences) "
             "so all 5 sections finish completely:\n"
             "**Problem Addressed**\n"
             "**Methodology**\n"
@@ -80,7 +86,7 @@ def summarize_paper(parsed_paper: Dict) -> Dict[str, str]:
             "**Limitations**"
         ),
         user_prompt=f"Summarize this document using only facts present in the text:\n\n{context}",
-        max_new_tokens=650,
+        max_new_tokens=350,
     )
 
     return {
