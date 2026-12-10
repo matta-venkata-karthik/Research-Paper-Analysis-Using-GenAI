@@ -1,8 +1,10 @@
+import gc
 from sklearn.feature_extraction.text import TfidfVectorizer
 import networkx as nx
 import streamlit as st
 from src.paper_comparator import compare_papers
 from src.gap_analyzer import identify_research_gaps
+from src.summarizer import summarize_paper
 
 
 def _top_corpus_terms(papers: dict, top_n: int = 12) -> list[tuple[str, float]]:
@@ -39,7 +41,9 @@ def _build_markdown_report(papers: dict) -> str:
         if refs:
             lines.append("### Extracted References / Citations")
             for r in refs[:25]:
-                lines.append(f"- ({r.get('Year', 'N/A')}) {r.get('Citation', '')}")
+                yr = r.get("year", r.get("Year", "N/A"))
+                cit = r.get("citation", r.get("Citation", ""))
+                lines.append(f"- ({yr}) {cit}")
             lines.append("")
 
     if "last_comparison" in st.session_state:
@@ -81,7 +85,7 @@ def render_analysis_tabs() -> None:
                 file_name="research_analysis_report.md",
                 mime="text/markdown",
             )
-            for _, data in papers.items():
+            for pid, data in papers.items():
                 method = data.get("methodology_type", "General / Exploratory")
                 with st.expander(
                     f"{data['title']} ({data['num_pages']} pages) — {method}",
@@ -92,6 +96,13 @@ def render_analysis_tabs() -> None:
                         st.markdown(summary.get("structured_summary", ""))
                     else:
                         st.markdown(str(summary))
+
+                    if st.button("Generate AI Summary", key=f"gen_sum_{pid}"):
+                        with st.spinner("Generating structured summary..."):
+                            gc.collect()
+                            data["summary"] = summarize_paper(data)
+                            gc.collect()
+                        st.rerun()
 
     # 2. Multi-Paper Comparison Matrix
     with tab_compare:
@@ -109,9 +120,11 @@ def render_analysis_tabs() -> None:
                     st.error("Please select at least 2 papers.")
                 else:
                     with st.spinner("Comparing methodologies, datasets, and limitations..."):
+                        gc.collect()
                         subset = {pid: papers[pid]["summary"] for pid in selected_ids}
                         comparison_md = compare_papers(subset)
                         st.session_state.last_comparison = comparison_md
+                        gc.collect()
 
             if "last_comparison" in st.session_state:
                 st.markdown(st.session_state.last_comparison)
@@ -132,10 +145,12 @@ def render_analysis_tabs() -> None:
                     st.error("Select at least one paper.")
                 else:
                     with st.spinner("Synthesizing limitations across selected papers..."):
+                        gc.collect()
                         report = identify_research_gaps(
                             st.session_state.pipeline.vector_store, gap_scope
                         )
                         st.session_state.last_gap_report = report
+                        gc.collect()
 
             if "last_gap_report" in st.session_state:
                 report = st.session_state.last_gap_report
@@ -158,25 +173,37 @@ def render_analysis_tabs() -> None:
             refs = papers[selected_pid].get("references", [])
             st.write(f"Extracted **{len(refs)}** reference/citation entries:")
             if refs:
-                st.dataframe(refs, use_container_width=True)
+                normalized_refs = [
+                    {
+                        "Index": r.get("ref_index", str(i + 1)),
+                        "Year": r.get("year", r.get("Year", "N/A")),
+                        "Citation": r.get("citation", r.get("Citation", "")),
+                    }
+                    for i, r in enumerate(refs)
+                ]
+                st.dataframe(normalized_refs, width="stretch")
 
                 graph = nx.DiGraph()
                 paper_label = papers[selected_pid]["title"][:35]
                 graph.add_node(paper_label)
                 edge_rows = []
-                for r in refs[:30]:
-                    cite_label = f"{r.get('Citation', '')[:38]} ({r.get('Year', 'N/A')})"
+                for r in normalized_refs[:30]:
+                    cite_label = f"{r['Citation'][:38]} ({r['Year']})"
                     graph.add_node(cite_label)
                     graph.add_edge(paper_label, cite_label)
                     edge_rows.append(
-                        {"Source Paper": paper_label, "Cited Entry": cite_label, "Year": r.get("Year", "N/A")}
+                        {
+                            "Source Paper": paper_label,
+                            "Cited Entry": cite_label,
+                            "Year": r["Year"],
+                        }
                     )
 
                 st.subheader("Citation Network Summary")
                 col1, col2 = st.columns(2)
                 col1.metric("Network Nodes", graph.number_of_nodes())
                 col2.metric("Citation Edges", graph.number_of_edges())
-                st.dataframe(edge_rows, use_container_width=True)
+                st.dataframe(edge_rows, width="stretch")
             else:
                 st.info("No structured reference section or inline citations were detected in this PDF.")
 
@@ -190,7 +217,7 @@ def render_analysis_tabs() -> None:
             if top_terms:
                 st.dataframe(
                     [{"Term / Topic": term, "TF-IDF Score": score} for term, score in top_terms],
-                    use_container_width=True,
+                    width="stretch",
                 )
 
             selected_pid = st.selectbox(
