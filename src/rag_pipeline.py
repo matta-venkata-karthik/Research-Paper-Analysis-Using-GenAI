@@ -28,6 +28,12 @@ class ResearchRAGPipeline:
             "paper_id": parsed["paper_id"],
             "title": parsed["title"],
             "num_pages": parsed["num_pages"],
+            "content_hash": parsed.get("content_hash", ""),
+            "methodology_type": parsed.get("methodology_type", "General / Exploratory"),
+            "tables": parsed.get("tables", []),
+            "equations": parsed.get("equations", []),
+            "figures": parsed.get("figures", {"total_images": 0, "by_page": []}),
+            "full_text": parsed.get("full_text", ""),
             "summary": summary,
             "references": references,
         }
@@ -35,7 +41,7 @@ class ResearchRAGPipeline:
     def answer_question(
         self, question: str, paper_ids: Optional[List[str]] = None, k: int = 5
     ) -> Dict:
-        """Answers a user query using retrieved vector chunks with inline source citations."""
+        """Answers a user query using hybrid search with section and page citations."""
         target_ids = paper_ids if paper_ids else self.ingested_paper_ids
 
         if len(target_ids) > 1:
@@ -58,18 +64,22 @@ class ResearchRAGPipeline:
         context_blocks: List[str] = []
         sources: List[str] = []
         for idx, doc in enumerate(retrieved_docs, start=1):
-            tag = f"[{idx}] {doc.metadata['title']} (Section: {doc.metadata['section']})"
+            page_num = doc.metadata.get("page", 1)
+            tag = (
+                f"[{idx}] {doc.metadata['title']} "
+                f"(Section: {doc.metadata['section']}, p. {page_num})"
+            )
             context_blocks.append(f"{tag}\n{doc.page_content[:600]}")
             sources.append(tag)
 
         answer = generate_local_response(
             system_prompt=(
                 "Answer the user's question using ONLY the provided excerpts. "
-                "Cite sources inline using [1], [2], etc. If the answer is not "
-                "contained in the excerpts, explicitly say so."
+                "Cite sources inline using [1], [2], etc., including page numbers where helpful. "
+                "If the answer is not contained in the excerpts, explicitly say so."
             ),
             user_prompt=f"Context:\n{chr(10).join(context_blocks)}\n\nQuestion: {question}",
-            max_new_tokens=500,
+            max_new_tokens=380,
         )
 
         return {
