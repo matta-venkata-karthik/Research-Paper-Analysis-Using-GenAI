@@ -1,23 +1,92 @@
+from sklearn.feature_extraction.text import TfidfVectorizer
+import networkx as nx
 import streamlit as st
 from src.paper_comparator import compare_papers
 from src.gap_analyzer import identify_research_gaps
 
 
+def _top_corpus_terms(papers: dict, top_n: int = 12) -> list[tuple[str, float]]:
+    texts = [
+        meta.get("full_text") or meta.get("summary", {}).get("structured_summary", "")
+        for meta in papers.values()
+    ]
+    texts = [t for t in texts if t.strip()]
+    if not texts:
+        return []
+    vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), max_features=50)
+    matrix = vectorizer.fit_transform(texts)
+    weights = matrix.max(axis=0).toarray().ravel()
+    terms = vectorizer.get_feature_names_out()
+    ranked = sorted(zip(terms, weights), key=lambda pair: pair[1], reverse=True)
+    return [(term, round(float(score), 3)) for term, score in ranked[:top_n]]
+
+
+def _build_markdown_report(papers: dict) -> str:
+    lines: list[str] = ["# Research Paper Analysis Report\n"]
+    for _, meta in papers.items():
+        lines.append(f"## {meta['title']} ({meta['num_pages']} pages)")
+        lines.append(f"- **Methodology:** {meta.get('methodology_type', 'General / Exploratory')}")
+        figs = meta.get("figures", {}).get("total_images", 0)
+        lines.append(
+            f"- **Extracted Elements:** {len(meta.get('tables', []))} table(s), "
+            f"{len(meta.get('equations', []))} equation(s), {figs} figure/image item(s)\n"
+        )
+        summary = meta.get("summary", {})
+        body = summary.get("structured_summary", "") if isinstance(summary, dict) else str(summary)
+        lines.append(body + "\n")
+
+        refs = meta.get("references", [])
+        if refs:
+            lines.append("### Extracted References / Citations")
+            for r in refs[:25]:
+                lines.append(f"- ({r.get('Year', 'N/A')}) {r.get('Citation', '')}")
+            lines.append("")
+
+    if "last_comparison" in st.session_state:
+        lines.append("## Multi-Paper Comparison Matrix\n")
+        lines.append(st.session_state.last_comparison + "\n")
+
+    if "last_gap_report" in st.session_state:
+        lines.append("## Research Gaps & Future Directions\n")
+        for d in st.session_state.last_gap_report.suggested_future_directions:
+            lines.append(f"- {d}")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
 def render_analysis_tabs() -> None:
-    """Renders Summaries, Multi-Paper Comparison, Research Gaps, and Citations tabs."""
+    """Renders Summaries, Comparison, Research Gaps, Citations & Network, Trends, and Extraction tabs."""
     papers = st.session_state.papers
 
-    tab_summary, tab_compare, tab_gaps, tab_citations = st.tabs(
-        ["Summaries", "Compare Papers", "Research Gaps", "Citations"]
+    tab_summary, tab_compare, tab_gaps, tab_citations, tab_extras = st.tabs(
+        [
+            "Summaries",
+            "Compare Papers",
+            "Research Gaps",
+            "Citations & Network",
+            "Trends & Extracted Items",
+        ]
     )
 
-    # 1. Abstract & Methodology Summaries
+    # 1. Summaries + Methodology + Downloadable Report
     with tab_summary:
         if not papers:
             st.info("Upload and process at least one PDF in the sidebar to view summaries.")
         else:
-            for pid, data in papers.items():
-                with st.expander(f"{data['title']} ({data['num_pages']} pages)", expanded=True):
+            report_md = _build_markdown_report(papers)
+            st.download_button(
+                label="Download Research Analysis Report (.md)",
+                data=report_md,
+                file_name="research_analysis_report.md",
+                mime="text/markdown",
+            )
+            for _, data in papers.items():
+                method = data.get("methodology_type", "General / Exploratory")
+                with st.expander(
+                    f"{data['title']} ({data['num_pages']} pages) — {method}",
+                    expanded=True,
+                ):
                     summary = data.get("summary", {})
                     if isinstance(summary, dict):
                         st.markdown(summary.get("structured_summary", ""))
@@ -76,10 +145,10 @@ def render_analysis_tabs() -> None:
                 with st.expander("Full Synthesis Details", expanded=False):
                     st.markdown(report.analysis_markdown)
 
-    # 4. Citation & Reference Extraction
+    # 4. Citation Extraction + Citation Network
     with tab_citations:
         if not papers:
-            st.info("Upload papers to inspect extracted references.")
+            st.info("Upload papers to inspect extracted references and citation network.")
         else:
             selected_pid = st.selectbox(
                 "Select paper",
@@ -87,8 +156,65 @@ def render_analysis_tabs() -> None:
                 format_func=lambda pid: papers[pid]["title"][:70],
             )
             refs = papers[selected_pid].get("references", [])
-            st.write(f"Extracted **{len(refs)}** reference entries:")
+            st.write(f"Extracted **{len(refs)}** reference/citation entries:")
             if refs:
                 st.dataframe(refs, use_container_width=True)
+
+                graph = nx.DiGraph()
+                paper_label = papers[selected_pid]["title"][:35]
+                graph.add_node(paper_label)
+                edge_rows = []
+                for r in refs[:30]:
+                    cite_label = f"{r.get('Citation', '')[:38]} ({r.get('Year', 'N/A')})"
+                    graph.add_node(cite_label)
+                    graph.add_edge(paper_label, cite_label)
+                    edge_rows.append(
+                        {"Source Paper": paper_label, "Cited Entry": cite_label, "Year": r.get("Year", "N/A")}
+                    )
+
+                st.subheader("Citation Network Summary")
+                col1, col2 = st.columns(2)
+                col1.metric("Network Nodes", graph.number_of_nodes())
+                col2.metric("Citation Edges", graph.number_of_edges())
+                st.dataframe(edge_rows, use_container_width=True)
             else:
-                st.info("No structured reference section was detected in this PDF.")
+                st.info("No structured reference section or inline citations were detected in this PDF.")
+
+    # 5. Trends & Extracted Tables / Equations / Figures
+    with tab_extras:
+        if not papers:
+            st.info("Upload papers to view topic trends and extracted tables, equations, and figures.")
+        else:
+            st.subheader("Corpus Topic & Term Trends (TF-IDF)")
+            top_terms = _top_corpus_terms(papers)
+            if top_terms:
+                st.dataframe(
+                    [{"Term / Topic": term, "TF-IDF Score": score} for term, score in top_terms],
+                    use_container_width=True,
+                )
+
+            selected_pid = st.selectbox(
+                "Inspect extracted items for paper",
+                options=list(papers.keys()),
+                key="extras_paper_select",
+                format_func=lambda pid: papers[pid]["title"][:70],
+            )
+            item_meta = papers[selected_pid]
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Tables Detected", len(item_meta.get("tables", [])))
+            c2.metric("Equations Detected", len(item_meta.get("equations", [])))
+            c3.metric("Figures / Images", item_meta.get("figures", {}).get("total_images", 0))
+
+            if item_meta.get("tables"):
+                with st.expander("Extracted Tables", expanded=False):
+                    for tbl in item_meta["tables"]:
+                        st.markdown(
+                            f"**Page {tbl['page']} — Table {tbl['table_index']}** "
+                            f"({tbl['rows_count']} rows × {tbl['cols_count']} cols)"
+                        )
+                        st.code(tbl["preview"], language="text")
+
+            if item_meta.get("equations"):
+                with st.expander("Detected Equations & Formulas", expanded=False):
+                    for eq in item_meta["equations"][:25]:
+                        st.markdown(f"- **p. {eq['page']}** (*{eq['section']}*): `{eq['expression']}`")
