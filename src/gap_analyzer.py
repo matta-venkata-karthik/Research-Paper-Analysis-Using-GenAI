@@ -1,3 +1,4 @@
+import re
 from typing import List
 from pydantic import BaseModel
 from src.vector_store import ResearchVectorStore
@@ -9,6 +10,11 @@ class ResearchGapReport(BaseModel):
     suggested_future_directions: List[str]
 
 
+def _clean_bullet(line: str) -> str:
+    cleaned = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", line).strip()
+    return cleaned.replace("**", "").strip()
+
+
 def identify_research_gaps(
     vector_store: ResearchVectorStore, paper_ids: List[str]
 ) -> ResearchGapReport:
@@ -16,7 +22,6 @@ def identify_research_gaps(
     if not paper_ids:
         raise ValueError("At least one paper_id is required to identify research gaps.")
 
-    # Use balanced per-paper retrieval so every selected paper contributes limitation evidence
     docs = vector_store.search_balanced_across_papers(
         query="limitations future work drawbacks challenges open problems",
         paper_ids=paper_ids,
@@ -30,30 +35,29 @@ def identify_research_gaps(
         )
 
     evidence = "\n\n".join(
-        f"[{d.metadata['title']} | {d.metadata['section']}]: {d.page_content[:500]}"
+        f"[{d.metadata['title']} | {d.metadata['section']}]: {d.page_content[:450]}"
         for d in docs
     )
 
     analysis = generate_local_response(
         system_prompt=(
-            "You are an academic research strategist. Identify recurring limitations, "
-            "unexplored intersections, and concrete future research directions based strictly "
-            "on the provided paper excerpts."
+            "You are an academic research strategist. Identify recurring limitations "
+            "and concrete future research directions based strictly on the provided excerpts."
         ),
         user_prompt=(
             "Analyze these excerpts and list 3 to 5 concrete future research directions:\n\n"
             f"{evidence}"
         ),
-        max_new_tokens=500,
+        max_new_tokens=300,
     )
 
     directions = [
-        line.lstrip("-*0123456789. ").strip()
+        _clean_bullet(line)
         for line in analysis.splitlines()
-        if line.strip().startswith(("-", "*", "1.", "2.", "3.", "4.", "5."))
+        if re.match(r"^\s*(?:[-*•]+|\d+[.)])\s+", line) and _clean_bullet(line)
     ]
     if not directions:
-        directions = [analysis]
+        directions = [_clean_bullet(analysis)]
 
     return ResearchGapReport(
         analysis_markdown=analysis,
