@@ -2,7 +2,7 @@ from typing import Dict
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-_MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
+_MODEL_ID = "Qwen/Qwen2.5-0.5B-Instruct"
 _tokenizer = None
 _model = None
 
@@ -17,7 +17,9 @@ def generate_local_response(
         dtype = torch.float16 if device == "cuda" else torch.float32
         _tokenizer = AutoTokenizer.from_pretrained(_MODEL_ID)
         _model = AutoModelForCausalLM.from_pretrained(
-            _MODEL_ID, dtype=dtype
+            _MODEL_ID,
+            torch_dtype=dtype,
+            low_cpu_mem_usage=True,
         ).to(device)
 
     messages = [
