@@ -2,7 +2,6 @@ import sys
 from pathlib import Path
 import streamlit as st
 
-# Ensure repository root is on sys.path so `src.*` and `app.*` resolve when run via `streamlit run app/app.py`
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -13,12 +12,15 @@ from app.dashboard import render_analysis_tabs
 from app.qa_interface import render_qa_interface
 
 
+@st.cache_resource
+def get_cached_pipeline() -> ResearchRAGPipeline:
+    return ResearchRAGPipeline(persist_dir="data/processed/chroma_db")
+
+
 def init_session_state() -> None:
     """Initializes persistent RAG pipeline and paper registry in Streamlit session state."""
     if "pipeline" not in st.session_state:
-        st.session_state.pipeline = ResearchRAGPipeline(
-            persist_dir="data/processed/chroma_db"
-        )
+        st.session_state.pipeline = get_cached_pipeline()
     if "papers" not in st.session_state:
         st.session_state.papers = {}
 
@@ -37,10 +39,8 @@ def main() -> None:
         "ChromaDB semantic indexing, and local LLM synthesis."
     )
 
-    # Sidebar PDF upload & corpus management
     render_upload_sidebar()
 
-    # Main workspace split between Literature Analysis Dashboard and Grounded Q&A
     workspace_analysis, workspace_qa = st.tabs(
         ["Literature Analysis Dashboard", "Grounded Q&A Assistant"]
     )
