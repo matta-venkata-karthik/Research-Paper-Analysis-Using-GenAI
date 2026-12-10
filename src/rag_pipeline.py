@@ -12,8 +12,8 @@ class ResearchRAGPipeline:
         self.vector_store = ResearchVectorStore(persist_dir=persist_dir)
         self.ingested_paper_ids: List[str] = []
 
-    def ingest_paper(self, pdf_path: str | Path) -> Dict:
-        """Parses, chunks, embeds, summarizes, and extracts references from a PDF."""
+    def ingest_paper(self, pdf_path: str | Path, generate_summary: bool = False) -> Dict:
+        """Parses, chunks, embeds, and extracts references; optionally summarizes."""
         parsed = parse_research_paper(pdf_path)
         chunks = create_section_chunks(parsed)
         self.vector_store.add_documents(chunks)
@@ -21,7 +21,14 @@ class ResearchRAGPipeline:
         if parsed["paper_id"] not in self.ingested_paper_ids:
             self.ingested_paper_ids.append(parsed["paper_id"])
 
-        summary = summarize_paper(parsed)
+        summary = (
+            summarize_paper(parsed)
+            if generate_summary
+            else {
+                "structured_summary": "Summary not generated yet—open the Summaries tab to generate.",
+                "abstract_excerpt": parsed.get("sections", {}).get("abstract", "")[:400],
+            }
+        )
         references = extract_references(parsed)
 
         return {
@@ -78,7 +85,7 @@ class ResearchRAGPipeline:
                 "If the answer is not contained in the excerpts, explicitly say so."
             ),
             user_prompt=f"Context:\n{chr(10).join(context_blocks)}\n\nQuestion: {question}",
-            max_new_tokens=350,
+            max_new_tokens=300,
         )
 
         return {
