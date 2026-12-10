@@ -8,7 +8,7 @@ _model = None
 
 
 def generate_local_response(
-    system_prompt: str, user_prompt: str, max_new_tokens: int = 512
+    system_prompt: str, user_prompt: str, max_new_tokens: int = 650
 ) -> str:
     """Runs local HuggingFace causal LM inference without external API keys."""
     global _tokenizer, _model
@@ -45,29 +45,45 @@ def generate_local_response(
 
 
 def summarize_paper(parsed_paper: Dict) -> Dict[str, str]:
-    """Generates a structured summary from the isolated abstract, methodology, and conclusion."""
-    abstract = parsed_paper["sections"].get("abstract", "")[:2000]
-    methodology = parsed_paper["sections"].get("methodology", "")[:2500]
-    conclusion = parsed_paper["sections"].get("conclusion", "")[:1500]
+    """Generates a grounded, complete structured summary with fallback for non-standard headings."""
+    sections = parsed_paper.get("sections", {})
+    abstract = sections.get("abstract", "").strip()[:2000]
+    methodology = sections.get("methodology", "").strip()[:2500]
+    conclusion = sections.get("conclusion", "").strip()[:1500]
+    full_text = parsed_paper.get("full_text", "").strip()
 
-    context = (
-        f"Title: {parsed_paper['title']}\n"
-        f"Abstract: {abstract}\n"
-        f"Methodology: {methodology}\n"
-        f"Conclusion: {conclusion}"
-    )
+    if not (abstract or methodology or conclusion) and full_text:
+        context = (
+            f"Title: {parsed_paper.get('title', 'Untitled')}\n\n"
+            f"Opening Excerpt:\n{full_text[:4500]}\n\n"
+            f"Closing Excerpt:\n{full_text[-2000:]}"
+        )
+        excerpt = full_text[:500]
+    else:
+        context = (
+            f"Title: {parsed_paper.get('title', 'Untitled')}\n"
+            f"Abstract: {abstract}\n"
+            f"Methodology: {methodology}\n"
+            f"Conclusion: {conclusion}"
+        )
+        excerpt = abstract[:500] or full_text[:500]
 
     summary_text = generate_local_response(
         system_prompt=(
-            "You are an academic research assistant. Summarize the paper clearly with "
-            "bullet points for: Problem Addressed, Methodology, Datasets/Metrics, "
-            "Key Findings, and Limitations."
+            "You are a precise academic research assistant. Base your summary strictly on the provided text. "
+            "Format the response using these exact 5 bold headings, keeping each section concise (2-3 sentences or short bullets) "
+            "so all 5 sections finish completely:\n"
+            "**Problem Addressed**\n"
+            "**Methodology**\n"
+            "**Datasets & Metrics**\n"
+            "**Key Findings**\n"
+            "**Limitations**"
         ),
-        user_prompt=f"Summarize this research paper:\n\n{context}",
-        max_new_tokens=450,
+        user_prompt=f"Summarize this document using only facts present in the text:\n\n{context}",
+        max_new_tokens=650,
     )
 
     return {
         "structured_summary": summary_text,
-        "abstract_excerpt": abstract[:500],
+        "abstract_excerpt": excerpt,
     }
