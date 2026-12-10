@@ -3,13 +3,15 @@ from pathlib import Path
 import streamlit as st
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+APP_DIR = Path(__file__).resolve().parent
+for path in (str(ROOT_DIR), str(APP_DIR)):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 from src.rag_pipeline import ResearchRAGPipeline
-from app.upload import render_upload_sidebar
-from app.dashboard import render_analysis_tabs
-from app.qa_interface import render_qa_interface
+from upload import render_upload_sidebar
+from dashboard import render_analysis_tabs
+from qa_interface import render_qa_interface
 
 
 @st.cache_resource
