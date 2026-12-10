@@ -1,9 +1,14 @@
+import streamlit as st
 from langchain_huggingface import HuggingFaceEmbeddings
 
 
-def get_embedding_model(model_name: str = "BAAI/bge-base-en-v1.5") -> HuggingFaceEmbeddings:
-    """Loads a local HuggingFace embedding model suited for scientific retrieval."""
+@st.cache_resource
+def get_embedding_model(
+    model_name: str = "BAAI/bge-small-en-v1.5",
+) -> HuggingFaceEmbeddings:
+    """Loads and caches a local HuggingFace embedding model for CPU retrieval."""
     return HuggingFaceEmbeddings(
         model_name=model_name,
-        encode_kwargs={"normalize_embeddings": True},
+        model_kwargs={"device": "cpu"},
+        encode_kwargs={"normalize_embeddings": True, "batch_size": 32},
     )
