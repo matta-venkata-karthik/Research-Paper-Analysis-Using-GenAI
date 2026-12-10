@@ -72,3 +72,23 @@ def render_analysis_tabs() -> None:
                 report = st.session_state.last_gap_report
                 st.subheader("Suggested Future Directions")
                 for direction in report.suggested_future_directions:
+                    st.markdown(f"- {direction}")
+                with st.expander("Full Synthesis Details", expanded=False):
+                    st.markdown(report.analysis_markdown)
+
+    # 4. Citation & Reference Extraction
+    with tab_citations:
+        if not papers:
+            st.info("Upload papers to inspect extracted references.")
+        else:
+            selected_pid = st.selectbox(
+                "Select paper",
+                options=list(papers.keys()),
+                format_func=lambda pid: papers[pid]["title"][:70],
+            )
+            refs = papers[selected_pid].get("references", [])
+            st.write(f"Extracted **{len(refs)}** reference entries:")
+            if refs:
+                st.dataframe(refs, use_container_width=True)
+            else:
+                st.info("No structured reference section was detected in this PDF.")
