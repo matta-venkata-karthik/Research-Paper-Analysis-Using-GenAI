@@ -33,7 +33,6 @@ class ResearchRAGPipeline:
             "tables": parsed.get("tables", []),
             "equations": parsed.get("equations", []),
             "figures": parsed.get("figures", {"total_images": 0, "by_page": []}),
-            "full_text": parsed.get("full_text", ""),
             "summary": summary,
             "references": references,
         }
@@ -79,7 +78,7 @@ class ResearchRAGPipeline:
                 "If the answer is not contained in the excerpts, explicitly say so."
             ),
             user_prompt=f"Context:\n{chr(10).join(context_blocks)}\n\nQuestion: {question}",
-            max_new_tokens=380,
+            max_new_tokens=350,
         )
 
         return {
