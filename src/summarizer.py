@@ -18,7 +18,7 @@ def generate_local_response(
         _tokenizer = AutoTokenizer.from_pretrained(_MODEL_ID)
         _model = AutoModelForCausalLM.from_pretrained(
             _MODEL_ID,
-            torch_dtype=dtype,
+            dtype=dtype,
             low_cpu_mem_usage=True,
         ).to(device)
 
