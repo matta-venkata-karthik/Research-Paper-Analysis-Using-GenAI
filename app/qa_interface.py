@@ -13,17 +13,23 @@ def render_qa_interface() -> None:
     if "qa_messages" not in st.session_state:
         st.session_state.qa_messages = []
 
-    col_filter, col_clear = st.columns([4, 1])
+    col_filter, col_mode, col_clear = st.columns([3, 1.5, 1])
     with col_filter:
         selected_scope = st.multiselect(
             "Filter retrieval scope (leave empty to search all uploaded papers)",
             options=list(papers.keys()),
             format_func=lambda pid: papers[pid]["title"][:65],
         )
+    with col_mode:
+        st.write("")
+        use_local_llm = st.checkbox(
+            "Use Local LLM",
+            value=False,
+            help="Off by default for fast, OOM-safe answers on constrained CPU. Enable only if you want Qwen2.5-0.5B generation.",
+        )
     with col_clear:
         st.write("")
-        st.write("")
-        if st.button("Clear Chat"):
+        if st.button("Clear Chat", width="stretch"):
             st.session_state.qa_messages = []
             st.rerun()
 
@@ -44,10 +50,16 @@ def render_qa_interface() -> None:
             st.markdown(prompt)
 
         with st.chat_message("assistant"):
-            with st.spinner("Retrieving relevant sections and synthesizing answer..."):
+            spinner_label = (
+                "Synthesizing answer with local LLM..."
+                if use_local_llm
+                else "Retrieving grounded excerpts..."
+            )
+            with st.spinner(spinner_label):
                 result = st.session_state.pipeline.answer_question(
                     question=prompt,
                     paper_ids=selected_scope if selected_scope else None,
+                    use_local_llm=use_local_llm,
                 )
                 answer_text = result["answer"]
                 sources = result.get("sources", [])
