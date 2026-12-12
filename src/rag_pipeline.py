@@ -58,7 +58,7 @@ class ResearchRAGPipeline:
         k: int = 4,
         use_local_llm: bool = False,
     ) -> Dict:
-        """Answers a user query using balanced hybrid search + page citations."""
+        """Answers a user query using balanced hybrid search + deduplicated page citations."""
         target_ids = paper_ids if paper_ids else self.ingested_paper_ids
         cache_key = hashlib.sha256(
             f"{question.strip().lower()}|{'|'.join(sorted(target_ids))}|{k}|{use_local_llm}".encode()
@@ -85,9 +85,23 @@ class ResearchRAGPipeline:
             self._qa_cache[cache_key] = res
             return res
 
+        deduped_docs = []
+        seen_chunks = set()
+        for doc in retrieved_docs:
+            norm_text = " ".join((doc.page_content or "").split())[:140].lower()
+            dedup_key = (
+                doc.metadata.get("paper_id", doc.metadata.get("title", "")),
+                doc.metadata.get("page", 1),
+                norm_text,
+            )
+            if dedup_key in seen_chunks:
+                continue
+            seen_chunks.add(dedup_key)
+            deduped_docs.append(doc)
+
         context_blocks: List[str] = []
         sources: List[str] = []
-        for idx, doc in enumerate(retrieved_docs[:6], start=1):
+        for idx, doc in enumerate(deduped_docs[:6], start=1):
             page_num = doc.metadata.get("page", 1)
             tag = (
                 f"[{idx}] {doc.metadata['title']} "
@@ -100,7 +114,7 @@ class ResearchRAGPipeline:
 
         if not use_local_llm:
             lines = ["Grounded findings from retrieved excerpts:\n"]
-            for idx, doc in enumerate(retrieved_docs[:4], start=1):
+            for idx, doc in enumerate(deduped_docs[:4], start=1):
                 page_num = doc.metadata.get("page", 1)
                 snippet = " ".join(doc.page_content.split())[:320]
                 lines.append(
