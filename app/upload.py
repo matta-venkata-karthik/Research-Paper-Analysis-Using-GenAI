@@ -9,7 +9,7 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 def render_upload_sidebar() -> None:
     """Renders multi-PDF upload and sequential indexing controls in the sidebar."""
-    st.sidebar.header("Upload ghuResearch Papers")
+    st.sidebar.header("Upload Research Papers")
     uploaded_files = st.sidebar.file_uploader(
         "Select academic PDFs (one or multiple)",
         type=["pdf"],
