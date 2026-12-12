@@ -1,6 +1,13 @@
 import re
 from typing import Dict, List
 
+_NON_AUTHOR_PREFIXES = {
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+    "in", "on", "at", "by", "for", "from", "to", "the", "and", "or",
+    "current", "vis", "table", "figure", "fig", "section", "page", "p",
+}
+
 
 def extract_references(parsed_paper: Dict) -> List[Dict[str, str]]:
     """Extracts numbered references or falls back to inline author-year citations."""
@@ -29,14 +36,17 @@ def extract_references(parsed_paper: Dict) -> List[Dict[str, str]]:
     if not full_text.strip():
         return []
 
-    # Match inline citations such as (Smith, 2024) or Smith et al. (2025)
     matches = re.findall(
         r"\b([A-Z][A-Za-z\-]+(?:\s+et\s+al\.)?(?:\s+(?:and|&)\s+[A-Z][A-Za-z\-]+)?)\s*\(?((?:19|20)\d{2})\)?",
         full_text,
     )
     seen = set()
     for author, year in matches:
-        key = f"{author.strip().lower()}|{year}"
+        clean_author = author.strip()
+        first_token = re.split(r"[\s\-]+", clean_author.lower())[0]
+        if first_token in _NON_AUTHOR_PREFIXES or len(clean_author) < 2:
+            continue
+        key = f"{clean_author.lower()}|{year}"
         if key in seen:
             continue
         seen.add(key)
@@ -44,7 +54,7 @@ def extract_references(parsed_paper: Dict) -> List[Dict[str, str]]:
             {
                 "ref_index": str(len(structured_refs) + 1),
                 "year": year,
-                "citation": f"{author.strip()} ({year})",
+                "citation": f"{clean_author} ({year})",
             }
         )
         if len(structured_refs) >= 40:
