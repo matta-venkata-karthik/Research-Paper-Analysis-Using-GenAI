@@ -5,6 +5,11 @@ import streamlit as st
 from src.paper_comparator import compare_papers
 from src.gap_analyzer import identify_research_gaps
 from src.summarizer import summarize_paper
+from src.paper_intelligence import (
+    recommend_related_papers,
+    detect_claims_and_contradictions,
+    build_knowledge_graph,
+)
 
 
 def _top_corpus_terms(papers: dict, top_n: int = 12) -> list[tuple[str, float]]:
@@ -24,7 +29,13 @@ def _top_corpus_terms(papers: dict, top_n: int = 12) -> list[tuple[str, float]]:
 
 
 def _build_markdown_report(papers: dict) -> str:
-    lines: list[str] = ["# Research Paper Analysis Report\n"]
+    titles = [meta.get("title", "Untitled") for meta in papers.values()]
+    lines: list[str] = [
+        "# Automated Literature Review & Research Analysis Report\n",
+        "## Corpus Overview",
+        f"- **Papers Analyzed ({len(papers)}):** {', '.join(titles)}",
+        f"- **Total Pages:** {sum(meta.get('num_pages', 0) for meta in papers.values())}\n",
+    ]
     for _, meta in papers.items():
         lines.append(f"## {meta['title']} ({meta['num_pages']} pages)")
         lines.append(f"- **Methodology:** {meta.get('methodology_type', 'General / Exploratory')}")
@@ -60,31 +71,49 @@ def _build_markdown_report(papers: dict) -> str:
 
 
 def render_analysis_tabs() -> None:
-    """Renders Summaries, Comparison, Research Gaps, Citations & Network, Trends, and Extraction tabs."""
+    """Renders Summaries, Comparison, Research Gaps, Citations & Network, Trends, and Claims & Graph tabs."""
     papers = st.session_state.papers
 
-    tab_summary, tab_compare, tab_gaps, tab_citations, tab_extras = st.tabs(
+    tab_summary, tab_compare, tab_gaps, tab_citations, tab_extras, tab_intel = st.tabs(
         [
             "Summaries",
             "Compare Papers",
             "Research Gaps",
             "Citations & Network",
             "Trends & Extracted Items",
+            "Claims & Knowledge Graph",
         ]
     )
 
-    # 1. Summaries + Methodology + Downloadable Report
+    # 1. Summaries + Methodology + Smart Recommendations + Downloadable Review
     with tab_summary:
         if not papers:
             st.info("Upload and process at least one PDF in the sidebar to view summaries.")
         else:
             report_md = _build_markdown_report(papers)
             st.download_button(
-                label="Download Research Analysis Report (.md)",
+                label="Download Literature Review Report (.md)",
                 data=report_md,
-                file_name="research_analysis_report.md",
+                file_name="literature_review_report.md",
                 mime="text/markdown",
             )
+
+            if len(papers) >= 2:
+                rec_source = st.selectbox(
+                    "Smart paper recommendations based on",
+                    options=list(papers.keys()),
+                    key="rec_paper_select",
+                    format_func=lambda pid: papers[pid]["title"][:65],
+                )
+                recs = recommend_related_papers(papers, rec_source, top_k=3)
+                if recs:
+                    with st.expander("Related Papers in Corpus (Similarity Ranking)", expanded=False):
+                        for item in recs:
+                            st.markdown(
+                                f"- **{item['title']}** (*{item['methodology']}*) — "
+                                f"Similarity: `{item['similarity_score']}`"
+                            )
+
             for pid, data in papers.items():
                 method = data.get("methodology_type", "General / Exploratory")
                 with st.expander(
@@ -97,10 +126,10 @@ def render_analysis_tabs() -> None:
                     else:
                         st.markdown(str(summary))
 
-                    if st.button("Generate AI Summary", key=f"gen_sum_{pid}"):
+                    if st.button("Generate Summary", key=f"gen_sum_{pid}"):
                         with st.spinner("Generating structured summary..."):
                             gc.collect()
-                            data["summary"] = summarize_paper(data)
+                            data["summary"] = summarize_paper(data, use_local_llm=False)
                             gc.collect()
                         st.rerun()
 
@@ -119,10 +148,15 @@ def render_analysis_tabs() -> None:
                 if len(selected_ids) < 2:
                     st.error("Please select at least 2 papers.")
                 else:
-                    with st.spinner("Comparing methodologies, datasets, and limitations..."):
+                    with st.spinner("Comparing methodologies, datasets, metrics, and limitations..."):
                         gc.collect()
-                        subset = {pid: papers[pid]["summary"] for pid in selected_ids}
-                        comparison_md = compare_papers(subset)
+                        subset = {
+                            pid: {**papers[pid], **papers[pid].get("summary", {})}
+                            if isinstance(papers[pid].get("summary"), dict)
+                            else {**papers[pid], "structured_summary": str(papers[pid].get("summary", ""))}
+                            for pid in selected_ids
+                        }
+                        comparison_md = compare_papers(subset, use_local_llm=False)
                         st.session_state.last_comparison = comparison_md
                         gc.collect()
 
@@ -245,3 +279,26 @@ def render_analysis_tabs() -> None:
                 with st.expander("Detected Equations & Formulas", expanded=False):
                     for eq in item_meta["equations"][:25]:
                         st.markdown(f"- **p. {eq['page']}** (*{eq['section']}*): `{eq['expression']}`")
+
+    # 6. Claim Verification / Contradiction Check & Research Knowledge Graph
+    with tab_intel:
+        if not papers:
+            st.info("Upload papers to inspect claims, contrasts, and the knowledge graph.")
+        else:
+            st.subheader("Claim Verification & Metric / Direction Contrasts")
+            topic_filter = st.text_input(
+                "Optional topic filter (e.g., SROI, DALY, vaccine, cost)",
+                value="",
+            )
+            contrasts = detect_claims_and_contradictions(papers, query_topic=topic_filter)
+            if contrasts:
+                st.dataframe(contrasts, width="stretch")
+            else:
+                st.info("No cross-paper metric/direction contrasts matched the current filter.")
+
+            st.subheader("Research Knowledge Graph")
+            kg, dot_graph = build_knowledge_graph(papers)
+            k1, k2 = st.columns(2)
+            k1.metric("Knowledge Graph Nodes", kg.number_of_nodes())
+            k2.metric("Knowledge Graph Edges", kg.number_of_edges())
+            st.graphviz_chart(dot_graph)
