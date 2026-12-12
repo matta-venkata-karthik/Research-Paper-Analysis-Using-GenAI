@@ -1,63 +1,73 @@
 import re
 from typing import Dict, List
 
-_NON_AUTHOR_PREFIXES = {
-    "january", "february", "march", "april", "may", "june",
-    "july", "august", "september", "october", "november", "december",
-    "in", "on", "at", "by", "for", "from", "to", "the", "and", "or",
-    "current", "vis", "table", "figure", "fig", "section", "page", "p",
-}
+_EXCLUDED_FIRST_TOKENS = frozenset(
+    {
+        "january", "february", "march", "april", "may", "june",
+        "july", "august", "september", "october", "november", "december",
+        "in", "on", "at", "by", "for", "from", "to", "the", "and", "or",
+        "current", "vis", "table", "figure", "fig", "section", "page", "p",
+    }
+)
+
+_INLINE_CITATION_RE = re.compile(
+    r"\b([A-Z][A-Za-z\-]+(?:\s+et\s+al\.)?(?:\s+(?:and|&)\s+[A-Z][A-Za-z\-]+)?)"
+    r"\s*\(?((?:19|20)\d{2})\)?"
+)
+
+
+def _is_valid_author_label(label: str) -> bool:
+    cleaned = label.strip()
+    if len(cleaned) < 2:
+        return False
+    lead_word = re.split(r"[\s\-]+", cleaned.lower())[0]
+    return lead_word not in _EXCLUDED_FIRST_TOKENS
 
 
 def extract_references(parsed_paper: Dict) -> List[Dict[str, str]]:
-    """Extracts numbered references or falls back to inline author-year citations."""
-    sections = parsed_paper.get("sections", {}) or {}
-    ref_text = sections.get("references", "") or ""
-    structured_refs: List[Dict[str, str]] = []
+    """Extracts structured reference entries or clean inline author-year citations."""
+    sections = parsed_paper.get("sections") or {}
+    ref_section_text = (sections.get("references") or "").strip()
+    entries_out: List[Dict[str, str]] = []
 
-    if ref_text.strip():
-        entries = re.split(r"\n(?=\[\d+\]|\d+\.\s+[A-Z])", ref_text)
-        for idx, entry in enumerate(entries, start=1):
-            clean_entry = " ".join(entry.split())
-            if len(clean_entry) < 15:
+    if ref_section_text:
+        raw_items = re.split(r"\n(?=\[\d+\]|\d+\.\s+[A-Z])", ref_section_text)
+        for idx, raw_item in enumerate(raw_items, start=1):
+            normalized = " ".join(raw_item.split())
+            if len(normalized) < 15:
                 continue
-            year_match = re.search(r"\b(19|20)\d{2}\b", clean_entry)
-            structured_refs.append(
+            yr_match = re.search(r"\b(19|20)\d{2}\b", normalized)
+            entries_out.append(
                 {
                     "ref_index": str(idx),
-                    "year": year_match.group(0) if year_match else "Unknown",
-                    "citation": clean_entry,
+                    "year": yr_match.group(0) if yr_match else "Unknown",
+                    "citation": normalized,
                 }
             )
-        if structured_refs:
-            return structured_refs
+        if entries_out:
+            return entries_out
 
-    full_text = parsed_paper.get("full_text", "") or ""
-    if not full_text.strip():
+    body_text = (parsed_paper.get("full_text") or "").strip()
+    if not body_text:
         return []
 
-    matches = re.findall(
-        r"\b([A-Z][A-Za-z\-]+(?:\s+et\s+al\.)?(?:\s+(?:and|&)\s+[A-Z][A-Za-z\-]+)?)\s*\(?((?:19|20)\d{2})\)?",
-        full_text,
-    )
-    seen = set()
-    for author, year in matches:
-        clean_author = author.strip()
-        first_token = re.split(r"[\s\-]+", clean_author.lower())[0]
-        if first_token in _NON_AUTHOR_PREFIXES or len(clean_author) < 2:
+    seen_pairs = set()
+    for author_raw, year in _INLINE_CITATION_RE.findall(body_text):
+        author = author_raw.strip()
+        if not _is_valid_author_label(author):
             continue
-        key = f"{clean_author.lower()}|{year}"
-        if key in seen:
+        dedup_key = f"{author.lower()}|{year}"
+        if dedup_key in seen_pairs:
             continue
-        seen.add(key)
-        structured_refs.append(
+        seen_pairs.add(dedup_key)
+        entries_out.append(
             {
-                "ref_index": str(len(structured_refs) + 1),
+                "ref_index": str(len(entries_out) + 1),
                 "year": year,
-                "citation": f"{clean_author} ({year})",
+                "citation": f"{author} ({year})",
             }
         )
-        if len(structured_refs) >= 40:
+        if len(entries_out) >= 40:
             break
 
-    return structured_refs
+    return entries_out
