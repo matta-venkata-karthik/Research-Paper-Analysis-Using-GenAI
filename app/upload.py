@@ -9,7 +9,7 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 def render_upload_sidebar() -> None:
     """Renders multi-PDF upload and sequential indexing controls in the sidebar."""
-    st.sidebar.header("1. Upload Research Papers")
+    st.sidebar.header("Upload Research Papers")
     uploaded_files = st.sidebar.file_uploader(
         "Select academic PDFs (one or multiple)",
         type=["pdf"],
@@ -81,7 +81,9 @@ def render_upload_sidebar() -> None:
                 f"- **{meta['title'][:45]}** (`{meta['num_pages']}p` · *{method}*)"
             )
 
-        if st.sidebar.button("Clear Session Corpus"):
+        if st.sidebar.button("Clear Session Corpus", key="clear_session_corpus_btn"):
             st.session_state.papers = {}
+            if hasattr(st.session_state, "pipeline"):
+                st.session_state.pipeline.ingested_paper_ids.clear()
             gc.collect()
             st.rerun()
