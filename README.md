@@ -79,7 +79,7 @@ An end-to-end, seven-module Streamlit literature review and knowledge extraction
 
 Matta Venkata Karthik
 
-**B.Tech:** Computer Science and Design (Data Science)
+**B.Tech:** Computer Science (Data Science)
 
 **College:** NRI Institute Of Technology
 
