@@ -12,6 +12,9 @@ _EMPTY_OR_DANGLING_RE = re.compile(
     r"^\s*(?:[-*•]+|\d+[.)])?\s*(?:''|\"\"|`+|limitations?|future\s+research\s+directions?)?\s*:?\s*$",
     re.IGNORECASE,
 )
+_HEADING_ONLY_RE = re.compile(
+    r"^\s*(?:\d+[.)]\s*)?\*{0,2}[^.!?\n]{1,120}\*{0,2}\s*$"
+)
 
 
 class ResearchGapReport(BaseModel):
@@ -25,19 +28,22 @@ def _clean_bullet(line: str) -> str:
 
 
 def _clean_analysis_markdown(text: str) -> str:
-    """Removes empty trailing bullets, stray quotes, and unfinished trailing lines."""
+    """Removes empty trailing bullets, stray quotes, and unfinished trailing items."""
     if not text:
         return ""
 
     lines = [line.rstrip() for line in text.splitlines()]
-    while lines and _EMPTY_OR_DANGLING_RE.match(lines[-1].strip()):
-        lines.pop()
 
-    if lines and not re.search(r"[.!?\"')\]*]$", lines[-1].strip()):
-        lines.pop()
-
-    while lines and _EMPTY_OR_DANGLING_RE.match(lines[-1].strip()):
-        lines.pop()
+    while lines:
+        last = lines[-1].strip()
+        if not last or _EMPTY_OR_DANGLING_RE.match(last):
+            lines.pop()
+            continue
+        # If the final line is a numbered item heading or ends mid-sentence without terminal punctuation
+        if re.match(r"^\s*\d+[.)]\s+", last) or not re.search(r"[.!?\"')\]*]$", last):
+            lines.pop()
+            continue
+        break
 
     return "\n".join(lines).strip()
 
@@ -64,7 +70,7 @@ def identify_research_gaps(
         )
 
     evidence = "\n\n".join(
-        f"[{d.metadata['title']} | {d.metadata['section']}]: {d.page_content[:450]}"
+        f"[{d.metadata['title']} | {d.metadata['section']}]: {d.page_content[:400]}"
         for d in docs
     )
 
@@ -72,7 +78,7 @@ def identify_research_gaps(
         system_prompt=(
             "You are an academic research strategist. Identify recurring limitations "
             "and concrete future research directions based strictly on the provided excerpts. "
-            "Complete every item and bullet with full sentences and no empty bullets."
+            "Finish every numbered item and bullet with complete sentences."
         ),
         user_prompt=(
             "Analyze these excerpts and list 3 to 5 concrete future research directions:\n\n"
