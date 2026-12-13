@@ -17,11 +17,18 @@ _INLINE_CITATION_RE = re.compile(
 
 
 def _is_valid_author_label(label: str) -> bool:
-    cleaned = label.strip()
+    cleaned = (label or "").strip()
     if len(cleaned) < 2:
         return False
-    lead_word = re.split(r"[\s\-]+", cleaned.lower())[0]
-    return lead_word not in _EXCLUDED_FIRST_TOKENS
+    tokens = [tok for tok in re.split(r"[\s\-]+", cleaned.lower()) if tok]
+    if not tokens:
+        return False
+    if tokens[0] in _EXCLUDED_FIRST_TOKENS:
+        return False
+    # Reject single-token entries that are not an "et al." citation
+    if len(tokens) == 1 and "et al" not in cleaned.lower():
+        return False
+    return True
 
 
 def extract_references(parsed_paper: Dict) -> List[Dict[str, str]]:
@@ -32,14 +39,17 @@ def extract_references(parsed_paper: Dict) -> List[Dict[str, str]]:
 
     if ref_section_text:
         raw_items = re.split(r"\n(?=\[\d+\]|\d+\.\s+[A-Z])", ref_section_text)
-        for idx, raw_item in enumerate(raw_items, start=1):
+        for raw_item in raw_items:
             normalized = " ".join(raw_item.split())
             if len(normalized) < 15:
+                continue
+            lead_match = re.match(r"^(?:\[\d+\]|\d+\.)?\s*([A-Za-z\-]+)", normalized)
+            if lead_match and lead_match.group(1).lower() in _EXCLUDED_FIRST_TOKENS:
                 continue
             yr_match = re.search(r"\b(19|20)\d{2}\b", normalized)
             entries_out.append(
                 {
-                    "ref_index": str(idx),
+                    "ref_index": str(len(entries_out) + 1),
                     "year": yr_match.group(0) if yr_match else "Unknown",
                     "citation": normalized,
                 }
