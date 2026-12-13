@@ -1,5 +1,6 @@
 import hashlib
 from pathlib import Path
+import re
 from typing import Dict, List, Optional
 
 from src.chunking import create_section_chunks
@@ -55,21 +56,38 @@ class ResearchRAGPipeline:
             "references": extract_references(parsed),
         }
 
+    def _normalize_fingerprint(self, text: str) -> str:
+        """Creates a normalized text signature to catch identical and overlapping chunks."""
+        compact = re.sub(r"\s+", " ", (text or "").strip().lower())
+        alnum_only = re.sub(r"[^a-z0-9]+", " ", compact).strip()
+        return alnum_only[:180]
+
     def _deduplicate_chunks(self, docs: List) -> List:
-        """Removes duplicate chunks sharing paper, page, and opening text."""
+        """Removes duplicate or heavily overlapping chunks across retrieved results."""
         unique_docs = []
         seen_keys = set()
+        seen_fingerprints = set()
+
         for doc in docs:
             meta = getattr(doc, "metadata", {}) or {}
-            text_prefix = " ".join((getattr(doc, "page_content", "") or "").split())[:140].lower()
-            key = (
-                meta.get("paper_id") or meta.get("title") or "",
-                meta.get("page", 1),
-                text_prefix,
-            )
-            if key not in seen_keys:
-                seen_keys.add(key)
-                unique_docs.append(doc)
+            content = getattr(doc, "page_content", "") or ""
+            norm_prefix = " ".join(content.split())[:140].lower()
+            fingerprint = self._normalize_fingerprint(content)
+            paper_key = str(meta.get("paper_id") or meta.get("title") or "")
+            page_key = str(meta.get("page", 1))
+
+            exact_key = (paper_key, page_key, norm_prefix)
+            content_key = (paper_key, fingerprint)
+
+            if not fingerprint:
+                continue
+            if exact_key in seen_keys or content_key in seen_fingerprints:
+                continue
+
+            seen_keys.add(exact_key)
+            seen_fingerprints.add(content_key)
+            unique_docs.append(doc)
+
         return unique_docs
 
     def answer_question(
@@ -81,26 +99,29 @@ class ResearchRAGPipeline:
     ) -> Dict:
         """Answers a query with deduplicated excerpts and page-level source citations."""
         target_ids = paper_ids if paper_ids else list(self.ingested_paper_ids)
-        cache_payload = f"{question.strip().lower()}|{'|'.join(sorted(target_ids))}|{k}|{use_local_llm}"
+        cache_payload = (
+            f"{question.strip().lower()}|{'|'.join(sorted(target_ids))}|{k}|{use_local_llm}"
+        )
         cache_key = hashlib.sha256(cache_payload.encode("utf-8")).hexdigest()
 
         if cache_key in self._qa_cache:
             return self._qa_cache[cache_key]
 
+        fetch_k = max(k * 2, 8)
         if len(target_ids) > 1:
             raw_docs = self.vector_store.search_balanced_across_papers(
                 query=question,
                 paper_ids=target_ids,
-                k_per_paper=max(1, k // len(target_ids) + 1),
+                k_per_paper=max(2, fetch_k // len(target_ids) + 1),
             )
         else:
             raw_docs = self.vector_store.search(
                 query=question,
-                k=k,
+                k=fetch_k,
                 paper_ids=target_ids if target_ids else None,
             )
 
-        deduped_docs = self._deduplicate_chunks(raw_docs or [])
+        deduped_docs = self._deduplicate_chunks(raw_docs or [])[:6]
         if not deduped_docs:
             result = {
                 "answer": "No relevant context found in the uploaded papers.",
@@ -111,7 +132,7 @@ class ResearchRAGPipeline:
 
         context_blocks: List[str] = []
         sources: List[str] = []
-        for idx, doc in enumerate(deduped_docs[:6], start=1):
+        for idx, doc in enumerate(deduped_docs, start=1):
             meta = getattr(doc, "metadata", {}) or {}
             page_num = meta.get("page", 1)
             title = meta.get("title", "Document")
