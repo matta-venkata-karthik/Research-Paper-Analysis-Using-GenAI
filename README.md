@@ -75,8 +75,16 @@ An end-to-end, seven-module Streamlit literature review and knowledge extraction
 
 ---
 
-## Authors:
+## Author:
 
-- **M.V. Karthik**
+Matta Venkata Karthik
 
-*Department of Computer Science (Data Science), Dr. RVR NRI Institute of Technology (Deemed to be University), Vijayawada, Andhra Pradesh, India.*
+**B.Tech:** Computer Science and Design (Data Science)
+
+**College:** NRI Institute Of Technology
+
+**LinkedIn:** https://www.linkedin.com/in/venkata-karthik-matta-b0536b321
+
+**College LinkedIn:** https://www.linkedin.com/company/datascience-nriit
+
+**GitHub:** https://github.com/matta-venkata-karthik
